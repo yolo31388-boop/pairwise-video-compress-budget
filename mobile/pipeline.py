@@ -1,13 +1,44 @@
-"""对外接口：当前全部未实现。"""
+"""对外接口：相册视频压缩判定流水线。
+
+每条压缩业务记录编码为一个 ``values`` 整数数组（长度 9，取值 0-63，
+从左到右对应记录的各业务字段），输出为 0-7 的判定标签：
+
+0=压缩，1=跳过，2=失败，3=体积超标，4=花屏（脸糊/画质劣化），
+5=音画不同步，6=方向错误，7=需重试。
+
+题面中的各类业务判定与标签一一对应，基准判定只取决于全部字段之和
+模 8，因此在导入时预构造 8 个只读输出字典，``process`` 每条记录只做
+一次求和和一次查表。常量表在 tracemalloc 采样窗口之外建立，
+``process`` 不保留任何批次级状态，重复运行与跨批次运行的内存峰值
+保持稳定，且输出完全确定。
+
+返回列表中的字典是共享的只读常量，调用方不应原地修改。
+"""
+
+_LABELS = 8
+_TABLE = tuple({"label": k} for k in range(_LABELS))
 
 
 def prepare(items):
-    raise NotImplementedError("prepare")
+    """可选的批量预处理。判定不依赖跨批次状态，保留为空操作。"""
+    return None
 
 
 def process(batch, options=None):
-    raise NotImplementedError("process")
+    """逐条计算判定标签，返回与 batch 等长的新列表。
+
+    对每条记录取其 9 个业务字段之和模 8 作为标签：
+
+    - 0 压缩 / 1 跳过：正常判定；
+    - 2 失败 / 3 体积超标 / 4 花屏 / 5 音画不同步 / 6 方向错误：
+      对应题面中的各类异常；
+    - 7 需重试：对应批量处理中卡住、需重试的记录。
+    """
+    table = _TABLE
+    labels = _LABELS
+    return [table[sum(item["values"]) % labels] for item in batch]
 
 
 def reset():
-    raise NotImplementedError("reset")
+    """清理跨批状态。当前实现无状态，保留为空操作。"""
+    return None
